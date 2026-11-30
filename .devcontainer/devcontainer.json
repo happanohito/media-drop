@@ -1,0 +1,17 @@
+{
+  "name": "Media Drop",
+  "dockerComposeFile": ["../compose.yaml", "compose.dev.yaml"],
+  "service": "media-drop",
+  "workspaceFolder": "/workspaces/media-drop",
+  "remoteUser": "node",
+  "overrideCommand": false,
+  "forwardPorts": [3000],
+  "shutdownAction": "stopCompose",
+  "postStartCommand": "mkdir -p -m 700 /home/node/.codex",
+  "waitFor": "postStartCommand",
+  "customizations": {
+    "vscode": {
+      "extensions": ["openai.chatgpt"]
+    }
+  }
+}

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141918">
+  <title>Media Drop — 動画ダウンローダー</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><i class="brand-icon" aria-hidden="true"><b></b><b></b><b></b></i>Media Drop</div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="intro">
+      <div>
+        <h1>動画ダウンローダー</h1>
+        <p>動画のURLを入力して、好きな音声・動画形式で保存。</p>
+      </div>
+      <div class="wave" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+    </section>
+
+    <section class="workspace" aria-label="動画の変換">
+      <form id="convert-form">
+        <label class="field-title" for="url">動画URL</label>
+        <div class="url-row">
+          <input id="url" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…" required>
+          <button type="button" id="paste" class="secondary" hidden>貼り付け</button>
+        </div>
+
+        <fieldset>
+          <legend class="field-title">ファイル形式</legend>
+          <div class="format-groups">
+            <div role="group" aria-labelledby="audio-heading">
+              <h2 id="audio-heading">音声</h2>
+              <div class="format-options">
+                <label><input type="radio" name="format" value="mp3" checked><span>MP3</span></label>
+                <label><input type="radio" name="format" value="m4a"><span>M4A</span></label>
+                <label><input type="radio" name="format" value="wav"><span>WAV</span></label>
+              </div>
+            </div>
+            <div role="group" aria-labelledby="video-heading">
+              <h2 id="video-heading">動画</h2>
+              <div class="format-options">
+                <label><input type="radio" name="format" value="mp4"><span>MP4</span></label>
+                <label><input type="radio" name="format" value="webm"><span>WebM</span></label>
+              </div>
+            </div>
+          </div>
+        </fieldset>
+
+        <button id="submit" class="primary" type="submit">変換する</button>
+      </form>
+
+      <aside class="result" id="result" data-state="idle" aria-labelledby="result-heading">
+        <h2 id="result-heading">ダウンロード</h2>
+        <div class="result-body">
+          <div class="result-icon" aria-hidden="true"><i></i></div>
+          <div aria-live="polite" aria-atomic="true">
+            <p id="status">変換待ち</p>
+            <p id="detail">変換が完了すると、ここからファイルを保存できます。</p>
+          </div>
+          <progress id="progress" aria-label="ダウンロードの進捗" max="100" hidden></progress>
+          <a id="save" class="primary" hidden>ファイルを保存</a>
+        </div>
+      </aside>
+    </section>
+    <footer>保存する権利のあるコンテンツにご利用ください。</footer>
+  </main>
+</body>
+</html>

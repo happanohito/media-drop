@@ -1,0 +1,6 @@
+services:
+  media-drop:
+    working_dir: /workspaces/media-drop
+    volumes:
+      - .:/workspaces/media-drop
+    command: ["node", "--watch", "server.mjs"]
