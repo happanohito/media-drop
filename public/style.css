@@ -88,6 +88,19 @@ form, .result { padding: clamp(1.25rem, 3.5vw, 2.25rem); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 fieldset { min-width: 0; border: 0; padding: 0; margin: 1.65rem 0 1.9rem; }
+.source-options { margin: 0 0 1.25rem; }
+#file { display: block; max-width: 100%; color: var(--muted); }
+#file::file-selector-button {
+  margin-inline-end: .6rem;
+  padding: .5rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: #19211c;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+#file-limit { display: block; margin-block-start: .45rem; color: var(--muted); }
 .format-groups { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; }
 .format-groups h2 { font-size: .875rem; font-weight: 620; color: var(--muted); margin: 0 0 .55rem; }
 .format-options { display: flex; gap: .45rem; flex-wrap: wrap; }

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -12,15 +12,21 @@ const address = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);
 const downloader = process.env.YT_DLP ?? 'yt-dlp';
 const ffmpegLocation = process.env.FFMPEG_LOCATION;
+const uploadLimit = 512 * 1024 * 1024;
 const resultLifetime = 30 * 60 * 1000;
 const conversionTimeout = 30 * 60 * 1000;
 const formats = {
-  mp3: { type: 'audio/mpeg', audio: true },
-  m4a: { type: 'audio/mp4', audio: true },
-  wav: { type: 'audio/wav', audio: true },
-  mp4: { type: 'video/mp4' },
-  webm: { type: 'video/webm' },
+  mp3: { type: 'audio/mpeg', audio: true, codecs: ['-c:a', 'libmp3lame', '-q:a', '2'] },
+  m4a: { type: 'audio/mp4', audio: true, codecs: ['-c:a', 'aac', '-b:a', '192k'] },
+  wav: { type: 'audio/wav', audio: true, codecs: ['-c:a', 'pcm_s16le'] },
+  mp4: {
+    type: 'video/mp4',
+    codecs: ['-c:v', 'libx264', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-movflags', '+faststart'],
+  },
+  webm: { type: 'video/webm', codecs: ['-c:v', 'libvpx-vp9', '-crf', '32', '-b:v', '0', '-c:a', 'libopus'] },
 };
+const inputFormats = 'mov,matroska,webm,avi,flv,mpeg,mpegts,asf,ogg,mp3,wav,flac,aac,aiff,ac3,eac3,ape,amr,caf';
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
@@ -155,12 +161,34 @@ function runDownloader(job, url) {
   });
 }
 
-async function convert(job, url) {
+function runEncoder(job, input, output) {
+  const format = formats[job.format];
+  const streams = format.audio ? ['-map', '0:a:0'] : ['-map', '0:V:0', '-map', '0:a:0?'];
+  const args = ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', '-format_whitelist', inputFormats,
+    '-i', input, ...streams, ...format.codecs, output];
+
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', args, {
+      stdio: 'ignore', timeout: conversionTimeout, killSignal: 'SIGKILL',
+    });
+    job.stop = () => child.kill('SIGKILL');
+    child.once('error', (error) => reject(new Error(error.code === 'ENOENT'
+      ? 'FFmpeg が見つかりません。'
+      : 'FFmpeg を起動できませんでした。')));
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve();
+      else if (signal === 'SIGKILL') reject(new Error('エンコードが中断されました。'));
+      else reject(new Error('このファイルを選択した形式に変換できませんでした。ファイル形式を確認してください。'));
+    });
+  });
+}
+
+async function convert(job, produce) {
   try {
     job.directory = await mkdtemp(join(tmpdir(), 'media-download-'));
     if (stopping) throw new Error('アプリを終了しています。');
-    const title = await runDownloader(job, url);
     job.file = join(job.directory, `media.${job.format}`);
+    const title = await produce();
     const result = await stat(job.file).catch(() => null);
     if (!result?.isFile() || result.size === 0) {
       throw new Error('選択した形式のファイルを作成できませんでした。');
@@ -178,9 +206,30 @@ async function convert(job, url) {
     job.error = error.code ? '一時ファイルを作成できませんでした。' : error.message;
     await removeFiles(job);
   } finally {
+    delete job.stop;
     job.expires = Date.now() + resultLifetime;
     activeJob = undefined;
   }
+}
+
+function startJob(format, produce) {
+  const job = { id: randomUUID(), format, state: 'starting', progress: null, transfers: 0 };
+  activeJob = job;
+  jobs.set(job.id, job);
+  job.task = convert(job, () => produce(job));
+  return job;
+}
+
+async function receiveFile(job, request, response, title) {
+  const input = join(job.directory, 'input');
+  job.stop = () => request.destroy();
+  await pipeline(request, createWriteStream(input, { flags: 'wx' }));
+  if (stopping) throw new Error('アプリを終了しています。');
+  job.state = 'converting';
+  json(response, 202, publicJob(job));
+  await runEncoder(job, input, job.file);
+  await rm(input);
+  return title;
 }
 
 async function removeFiles(job) {
@@ -238,11 +287,33 @@ async function handle(request, response) {
     if (activeJob) {
       return json(response, 409, { error: '別の動画を処理中です。完了してからお試しください。' });
     }
-    const job = { id: randomUUID(), format: data.format, state: 'starting', progress: null, transfers: 0 };
-    activeJob = job;
-    jobs.set(job.id, job);
-    job.task = convert(job, url);
+    const job = startJob(data.format, (job) => runDownloader(job, url));
     return json(response, 202, publicJob(job));
+  }
+
+  if (request.method === 'POST' && pathname === '/api/jobs/file') {
+    if (request.headers['content-type'] !== 'application/octet-stream') {
+      return json(response, 415, { error: 'ファイルの送信形式を確認してください。' });
+    }
+    const format = new URLSearchParams(request.url.split('?')[1]).get('format');
+    const size = Number(request.headers['content-length']);
+    if (!Object.hasOwn(formats, format) || !Number.isSafeInteger(size) || size <= 0) {
+      return json(response, 400, { error: '空でないファイルと出力形式を選んでください。' });
+    }
+    if (size > uploadLimit) return json(response, 413, { error: 'ファイルは512 MB以下にしてください。' });
+    if (stopping) return json(response, 503, { error: 'アプリを終了しています。' });
+    if (activeJob) return json(response, 409, { error: '別のファイルを処理中です。完了してからお試しください。' });
+
+    let title;
+    try {
+      title = decodeURIComponent(request.headers['x-file-name'] ?? '').replace(/\.[^.]+$/, '');
+    } catch {
+      return json(response, 400, { error: 'ファイル名を読み取れませんでした。' });
+    }
+    const job = startJob(format, (job) => receiveFile(job, request, response, title));
+    await job.task;
+    if (!response.headersSent && !response.destroyed) return json(response, 500, { error: job.error });
+    return;
   }
 
   const route = pathname.match(/^\/api\/jobs\/([a-f0-9-]+)(\/file)?$/);

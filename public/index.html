@@ -19,7 +19,7 @@
     <section class="intro">
       <div>
         <h1>動画ダウンローダー</h1>
-        <p>動画のURLを入力して、好きな音声・動画形式で保存。</p>
+        <p>動画のURLや手元のファイルを、音声・動画形式に変換して保存。</p>
       </div>
       <div class="wave" aria-hidden="true">
         <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
@@ -28,10 +28,24 @@
 
     <section class="workspace" aria-label="動画の変換">
       <form id="convert-form">
-        <label class="field-title" for="url">動画URL</label>
-        <div class="url-row">
-          <input id="url" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…" required>
-          <button type="button" id="paste" class="secondary" hidden>貼り付け</button>
+        <fieldset class="source-options">
+          <legend class="field-title">入力元</legend>
+          <div class="format-options">
+            <label><input type="radio" name="source" value="url" checked><span>動画URL</span></label>
+            <label><input type="radio" name="source" value="file"><span>ローカルファイル</span></label>
+          </div>
+        </fieldset>
+        <div id="url-source">
+          <label class="field-title" for="url">動画URL</label>
+          <div class="url-row">
+            <input id="url" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…" required>
+            <button type="button" id="paste" class="secondary" hidden>貼り付け</button>
+          </div>
+        </div>
+        <div id="file-source" hidden>
+          <label class="field-title" for="file">音声・動画ファイル</label>
+          <input id="file" name="file" type="file" accept="audio/*,video/*,.mkv,.m4a,.oga,.ogv,.ts" aria-describedby="file-limit">
+          <small id="file-limit">最大 512 MB</small>
         </div>
 
         <fieldset>
