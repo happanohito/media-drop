@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141918">
+  <title>Media Drop</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/access.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><i class="brand-icon" aria-hidden="true"><b></b><b></b><b></b></i>Media Drop</div>
+    </div>
+  </header>
+  <main class="shell access-shell">
+    <section class="intro">
+      <div>
+        <h1 id="access-title">招待が必要です</h1>
+        <p id="access-message" role="status">管理者から届いた招待リンクを開いてください。</p>
+        <a id="admin-link" href="/admin">管理者ログイン</a>
+      </div>
+    </section>
+    <div class="access-panel" id="admin-panel" hidden>
+      <form id="login-form" hidden>
+        <label class="field-title" for="admin-password">管理者パスワード</label>
+        <input class="access-input" type="password" id="admin-password" autocomplete="current-password" required>
+        <button class="primary" type="submit">ログイン</button>
+      </form>
+      <section class="invite-management" id="invite-management" aria-label="招待管理" hidden>
+        <div class="access-actions">
+          <button class="primary" type="button" id="issue-invite">招待リンクを発行</button>
+          <a href="/">変換画面へ</a>
+          <button class="secondary" type="button" id="logout">ログアウト</button>
+        </div>
+        <div id="issued-invite" hidden>
+          <label class="field-title" for="invite-url">招待リンク</label>
+          <div class="url-row">
+            <input class="access-input" id="invite-url" type="url" readonly>
+            <button class="secondary" type="button" id="copy-invite">コピー</button>
+          </div>
+        </div>
+        <h2 class="field-title">発行済みの招待</h2>
+        <p id="empty-invites" hidden>有効期限内の招待はありません。</p>
+        <ul id="invite-list"></ul>
+      </section>
+    </div>
+    <noscript><p>招待リンクと管理画面を使うには JavaScript を有効にしてください。</p></noscript>
+  </main>
+</body>
+</html>

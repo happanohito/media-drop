@@ -178,6 +178,29 @@ fieldset { min-width: 0; border: 0; padding: 0; margin: 1.65rem 0 1.9rem; }
 #progress { width: 100%; height: .6rem; accent-color: var(--accent); }
 footer { margin-block: 1.3rem 2rem; color: var(--muted); font-size: .875rem; line-height: 1.5; }
 
+.access-shell { max-width: 42rem; padding-bottom: 2rem; }
+.access-shell a { color: var(--accent); }
+.access-shell .intro a { display: inline-block; margin-top: 1rem; }
+.access-panel { border: 1px solid var(--border); border-radius: 1.25rem; background: var(--panel); }
+.access-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  padding: .85rem .95rem;
+  background: #171d1a;
+  color: var(--text);
+}
+#login-form .primary { margin-top: 1rem; }
+.invite-management { padding: clamp(1.25rem, 3.5vw, 2.25rem); }
+.access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1.5rem; }
+.access-actions .primary { width: auto; }
+.access-panel .secondary { min-height: 2.6rem; }
+#issued-invite { margin-bottom: 1.5rem; }
+#invite-list { padding: 0; margin: 0; list-style: none; }
+#invite-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 0; border-top: 1px solid var(--border); }
+#invite-list small { display: block; margin-top: .25rem; color: var(--muted); }
+
 @media (max-width: 43rem) {
   .workspace { grid-template-columns: 1fr; }
   .result { border-left: 0; border-top: 1px solid var(--border); }

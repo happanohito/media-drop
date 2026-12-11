@@ -7,9 +7,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
+import { createAccess } from './access.mjs';
 
 const address = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 3000);
+const publicOrigin = process.env.PUBLIC_ORIGIN;
+if (publicOrigin && (!publicOrigin.startsWith('https://') || new URL(publicOrigin).origin !== publicOrigin)) {
+  throw new Error('PUBLIC_ORIGIN must be an HTTPS origin without a trailing slash');
+}
+const publicHost = publicOrigin ? new URL(publicOrigin).host : undefined;
+const access = publicOrigin ? await createAccess(publicOrigin) : undefined;
+// Keep the verifier out of the environment inherited by media subprocesses.
+delete process.env.ADMIN_PASSWORD_VERIFIER;
+const localHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
 const downloader = process.env.YT_DLP ?? 'yt-dlp';
 const ffmpegLocation = process.env.FFMPEG_LOCATION;
 const uploadLimit = 512 * 1024 * 1024;
@@ -31,6 +41,12 @@ const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+};
+const accessAssets = {
+  '/admin': ['access.html', 'text/html; charset=utf-8'],
+  '/invite': ['access.html', 'text/html; charset=utf-8'],
+  '/access': ['access.html', 'text/html; charset=utf-8'],
+  '/access.js': ['access.js', 'text/javascript; charset=utf-8'],
 };
 const jobs = new Map();
 let activeJob;
@@ -212,8 +228,8 @@ async function convert(job, produce) {
   }
 }
 
-function startJob(format, produce) {
-  const job = { id: randomUUID(), format, state: 'starting', progress: null, transfers: 0 };
+function startJob(format, owner, produce) {
+  const job = { id: randomUUID(), format, owner, state: 'starting', progress: null, transfers: 0 };
   activeJob = job;
   jobs.set(job.id, job);
   job.task = convert(job, () => produce(job));
@@ -252,24 +268,85 @@ setInterval(async () => {
   }
 }, 60_000).unref();
 
+async function sendAsset(response, [file, type]) {
+  const body = await readFile(new URL(`./public/${file}`, import.meta.url));
+  response.writeHead(200, { 'Content-Type': type });
+  response.end(body);
+}
+
+async function handleAccess(request, response, pathname, current) {
+  if (request.method === 'GET' && Object.hasOwn(accessAssets, pathname)) {
+    return sendAsset(response, accessAssets[pathname]);
+  }
+  if (request.method === 'POST' && pathname === '/api/invite/redeem') {
+    const data = await requestData(request).catch(() => null);
+    const session = access.session(request);
+    if (session?.kind !== 'admin' && !await access.redeem(response, data?.token)) {
+      return json(response, 403, { error: 'この招待リンクは無効、使用済み、または期限切れです。' });
+    }
+    return json(response, 200, {});
+  }
+  if (request.method === 'POST' && pathname === '/api/admin/login') {
+    const data = await requestData(request).catch(() => null);
+    const status = access.login(response, request.socket.remoteAddress, data?.password);
+    const error = status === 429 ? 'ログイン試行が多すぎます。しばらく待ってからお試しください。'
+      : 'パスワードが正しくありません。';
+    return json(response, status, status === 200 ? {} : { error });
+  }
+  if (current?.kind !== 'admin') return json(response, 401, { error: '管理者ログインが必要です。' });
+
+  if (request.method === 'POST' && pathname === '/api/admin/logout') {
+    access.logout(response, current);
+    return json(response, 200, {});
+  }
+  if (pathname === '/api/admin/invites') {
+    if (request.method === 'GET') return json(response, 200, access.list());
+    if (request.method === 'POST') return json(response, 201, await access.issue());
+  }
+  const revoke = pathname.match(/^\/api\/admin\/invites\/([a-f0-9-]{36})$/);
+  if (request.method === 'DELETE' && revoke) {
+    if (await access.revoke(revoke[1])) return json(response, 200, {});
+    return json(response, 404, { error: '招待が見つかりません。' });
+  }
+  return json(response, 404, { error: 'ページが見つかりません。' });
+}
+
 async function handle(request, response) {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; form-action 'self'");
 
-  const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const pathname = request.url.split('?')[0];
+  const host = request.headers.host;
   const origin = request.headers.origin;
-  if (!allowedHosts.includes(request.headers.host) ||
-      (origin && origin !== `http://${request.headers.host}`)) {
-    return json(response, 403, { error: 'ローカルアドレスからアクセスしてください。' });
+  if (request.method === 'GET' && pathname === '/healthz' && localHosts.includes(host)) {
+    return json(response, 200, { ok: true });
+  }
+  const allowedHost = access ? host === publicHost : localHosts.includes(host);
+  const expectedOrigin = publicOrigin ?? `http://${host}`;
+  const requiresOrigin = access && !['GET', 'HEAD'].includes(request.method);
+  if (!allowedHost || ((origin || requiresOrigin) && origin !== expectedOrigin)) {
+    return json(response, 403, { error: '設定されたアドレスからアクセスしてください。' });
   }
 
-  const pathname = request.url.split('?')[0];
+  const current = access?.session(request);
+  if (access) {
+    if (Object.hasOwn(accessAssets, pathname) || pathname.startsWith('/api/admin/') || pathname === '/api/invite/redeem') {
+      return handleAccess(request, response, pathname, current);
+    }
+    const publicStyle = request.method === 'GET' && pathname === '/style.css';
+    if (!current && !publicStyle) {
+      if (request.method === 'GET' && pathname === '/') {
+        response.writeHead(303, { Location: '/access' });
+        return response.end();
+      }
+      return json(response, 401, { error: '招待の期限切れまたは無効化により利用できません。' });
+    }
+  }
+
   if (request.method === 'GET' && Object.hasOwn(assets, pathname)) {
-    const [file, type] = assets[pathname];
-    const body = await readFile(new URL(`./public/${file}`, import.meta.url));
-    response.writeHead(200, { 'Content-Type': type });
-    return response.end(body);
+    return sendAsset(response, assets[pathname]);
   }
 
   if (request.method === 'POST' && pathname === '/api/jobs') {
@@ -277,6 +354,9 @@ async function handle(request, response) {
       return json(response, 415, { error: 'リクエストの形式を確認してください。' });
     }
     const data = await requestData(request).catch(() => null);
+    if (access && !access.session(request)) {
+      return json(response, 401, { error: '招待の期限切れまたは無効化により利用できません。' });
+    }
     const url = mediaUrl(data?.url);
     if (!url || typeof data.format !== 'string' || !Object.hasOwn(formats, data.format)) {
       return json(response, 400, { error: '動画URLとファイル形式を確認してください。' });
@@ -287,7 +367,7 @@ async function handle(request, response) {
     if (activeJob) {
       return json(response, 409, { error: '別の動画を処理中です。完了してからお試しください。' });
     }
-    const job = startJob(data.format, (job) => runDownloader(job, url));
+    const job = startJob(data.format, current?.id, (job) => runDownloader(job, url));
     return json(response, 202, publicJob(job));
   }
 
@@ -310,7 +390,7 @@ async function handle(request, response) {
     } catch {
       return json(response, 400, { error: 'ファイル名を読み取れませんでした。' });
     }
-    const job = startJob(format, (job) => receiveFile(job, request, response, title));
+    const job = startJob(format, current?.id, (job) => receiveFile(job, request, response, title));
     await job.task;
     if (!response.headersSent && !response.destroyed) return json(response, 500, { error: job.error });
     return;
@@ -319,7 +399,7 @@ async function handle(request, response) {
   const route = pathname.match(/^\/api\/jobs\/([a-f0-9-]+)(\/file)?$/);
   if (request.method === 'GET' && route) {
     const job = jobs.get(route[1]);
-    if (!job || job.expires <= Date.now()) {
+    if (!job || job.owner !== current?.id || job.expires <= Date.now()) {
       return json(response, 404, { error: 'ファイルの保存期限が切れました。もう一度変換してください。' });
     }
     if (!route[2]) return json(response, 200, publicJob(job));
@@ -353,7 +433,7 @@ const server = createServer((request, response) => {
     if (!['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET'].includes(error.code)) console.error(error);
   });
 });
-server.listen(port, address, () => console.log(`Media Drop: http://127.0.0.1:${port}`));
+server.listen(port, address, () => console.log(`Media Drop: ${publicOrigin ?? `http://127.0.0.1:${port}`}`));
 
 function shutdown() {
   if (stopping) return;

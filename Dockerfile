@@ -13,8 +13,9 @@ ENV PATH="/opt/yt-dlp/bin:${PATH}" \
     PORT=3000
 
 WORKDIR /app
-COPY server.mjs ./
+COPY server.mjs access.mjs ./
 COPY public/ ./public/
+RUN install -d -m 700 -o node -g node /app/data
 
 USER node
 EXPOSE 3000

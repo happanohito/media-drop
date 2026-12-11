@@ -1,0 +1,9 @@
+services:
+  media-drop:
+    environment:
+      PUBLIC_ORIGIN: ${MEDIA_DROP_PUBLIC_ORIGIN:?Set MEDIA_DROP_PUBLIC_ORIGIN}
+      ADMIN_PASSWORD_VERIFIER: ${ADMIN_PASSWORD_VERIFIER:?Run bash deploy-invite.sh to load the verifier from Secret Manager}
+    volumes:
+      - media-drop-invites:/app/data
+volumes:
+  media-drop-invites:
